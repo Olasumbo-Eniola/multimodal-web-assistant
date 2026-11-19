@@ -1,8 +1,8 @@
 {
-  "name": "wxt-react-starter",
+  "name": "multimodal-web-assistant",
   "version": "0.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "An accessible multimodal web assistant for screen reader users",
   "type": "module",
   "scripts": {
     "dev": "wxt",
