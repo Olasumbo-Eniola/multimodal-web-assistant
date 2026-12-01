@@ -1,11 +1,20 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { requestMockAssistantTurn } from './mockAssistant';
+import type { Result } from '@/shared/messaging/protocol';
+import type { ElementCheckResult } from '@/shared/messaging/protocol';
+import type { PageEvent } from '../page-model/usePageModel';
+import type { PageSnapshot } from '../page-model/types';
 import { NUMERIC_SETTINGS } from '../settings/schema';
 import type {
   AssistantSettingsPatch,
   SettingsAdjustment,
 } from '../settings/types';
+import {
+  handleInput,
+  INITIAL_SESSION,
+  type ControllerContext,
+  type SessionState,
+} from './controller/controller';
 import type {
   ConversationMessage,
   ConversationStatus,
@@ -16,7 +25,7 @@ const INITIAL_MESSAGE: ConversationMessage = {
   id: 'welcome-message',
   role: 'assistant',
   content:
-    'Hello. I can help you understand and interact with the current webpage.',
+    'Hello. I can help you understand the current webpage. Try “What is on this page?”, or type “help”.',
 };
 
 function createMessage(
@@ -31,6 +40,10 @@ function createMessage(
 }
 
 interface UseConversationOptions {
+  getSnapshot: () => Promise<Result<PageSnapshot>>;
+  askAI?: ControllerContext['askAI'];
+  allowSite?: ControllerContext['allowSite'];
+  checkElement: (elementId: string) => Promise<Result<ElementCheckResult>>;
   /** Applies a relative settings change and returns the resulting value. */
   onSettingsAdjust: (adjustment: SettingsAdjustment) => number;
   onSettingsChange: (patch: AssistantSettingsPatch) => void;
@@ -38,7 +51,16 @@ interface UseConversationOptions {
   settingsArePersistent: boolean;
 }
 
+/**
+ * Conversation UI state plus the in-memory session context. Nothing here is
+ * written to storage: closing the panel or clearing the conversation forgets
+ * it.
+ */
 export function useConversation({
+  getSnapshot,
+  askAI,
+  allowSite,
+  checkElement,
   onSettingsAdjust,
   onSettingsChange,
   onUiCommand,
@@ -51,6 +73,8 @@ export function useConversation({
   const [announcement, setAnnouncement] = useState(INITIAL_MESSAGE.content);
   const [proposedAction, setProposedAction] =
     useState<ProposedAction | null>(null);
+  const [consentRequest, setConsentRequest] = useState<{ origin: string } | null>(null);
+  const sessionRef = useRef<SessionState>(INITIAL_SESSION);
   const requestIdRef = useRef(0);
 
   const addAssistantMessage = useCallback((content: string, liveText = content) => {
@@ -60,6 +84,27 @@ export function useConversation({
     ]);
     setAnnouncement(liveText);
   }, []);
+
+  /** Drops in-flight work and pending approvals. */
+  const cancelPending = useCallback(() => {
+    requestIdRef.current += 1;
+    sessionRef.current = {
+      ...sessionRef.current,
+      pendingChoice: null,
+      offer: null,
+      pendingConsent: null,
+    };
+    setProposedAction(null);
+    setConsentRequest(null);
+    setStatus('idle');
+  }, []);
+
+  const clearConversation = useCallback(() => {
+    cancelPending();
+    sessionRef.current = INITIAL_SESSION;
+    setMessages([INITIAL_MESSAGE]);
+    setAnnouncement('Conversation cleared.');
+  }, [cancelPending]);
 
   const sendMessage = useCallback(
     async (content: string) => {
@@ -73,15 +118,30 @@ export function useConversation({
         ...currentMessages,
         createMessage('user', normalizedContent),
       ]);
-      setProposedAction(null);
       setStatus('thinking');
       setAnnouncement('Assistant is preparing a response.');
 
       try {
-        const turn = await requestMockAssistantTurn(normalizedContent);
+        setConsentRequest(null);
+        const { turn, state } = await handleInput(normalizedContent, sessionRef.current, {
+          getSnapshot,
+          hasPendingAction: proposedAction !== null,
+          askAI,
+          allowSite,
+        });
 
-        if (requestId !== requestIdRef.current) return false;
+        // Superseded by a newer request, a cancel, or a page change.
+        if (requestId !== requestIdRef.current) return true;
 
+        if (turn.clearConversation) {
+          clearConversation();
+          return true;
+        }
+
+        sessionRef.current = state;
+
+        if (turn.cancelPending) setProposedAction(null);
+        setConsentRequest(turn.consentRequest ?? null);
         if (turn.settingsPatch) onSettingsChange(turn.settingsPatch);
         if (turn.uiCommand) onUiCommand(turn.uiCommand);
 
@@ -108,45 +168,121 @@ export function useConversation({
           : assistantMessage;
 
         addAssistantMessage(assistantMessage, actionAnnouncement);
-        setProposedAction(turn.proposedAction ?? null);
+
+        if (turn.proposedAction) setProposedAction(turn.proposedAction);
+        else if (!turn.cancelPending && proposedAction) {
+          // A new request replaces an unanswered proposal.
+          setProposedAction(null);
+        }
+
         setStatus(turn.proposedAction ? 'awaiting-confirmation' : 'idle');
         return true;
       } catch {
-        const errorMessage =
-          'The assistant could not prepare a response. Please try again.';
+        if (requestId !== requestIdRef.current) return true;
 
-        addAssistantMessage(errorMessage);
+        addAssistantMessage('The assistant could not prepare a response. Please try again.');
         setStatus('error');
         return false;
       }
     },
     [
       addAssistantMessage,
+      allowSite,
+      askAI,
+      clearConversation,
+      getSnapshot,
       onSettingsAdjust,
       onSettingsChange,
       onUiCommand,
+      proposedAction,
       settingsArePersistent,
       status,
     ],
   );
 
   const resolveAction = useCallback(
-    (confirmed: boolean) => {
-      if (!proposedAction) return;
-
-      const resultMessage = confirmed
-        ? 'Confirmation received. Browser actions are not connected yet, so the webpage was not changed.'
-        : 'The proposed action was cancelled. The webpage was not changed.';
+    async (confirmed: boolean) => {
+      const action = proposedAction;
+      if (!action) return;
 
       setProposedAction(null);
       setStatus('idle');
-      addAssistantMessage(resultMessage);
+
+      if (!confirmed) {
+        addAssistantMessage('Cancelled. Nothing was changed on the page.');
+        return;
+      }
+
+      // Never act on an element that changed since the user was told about it.
+      if (action.targetId) {
+        const check = await checkElement(action.targetId);
+
+        if (!check.ok) {
+          addAssistantMessage(check.error.message);
+          return;
+        }
+
+        if (check.data.status === 'removed') {
+          addAssistantMessage(
+            'That item is no longer on the page, so I did nothing. Ask me to find it again.',
+          );
+          return;
+        }
+
+        if (check.data.status === 'changed') {
+          addAssistantMessage(
+            `That item has changed: it is now “${check.data.name || 'unlabelled'}”. I did nothing. Please choose again.`,
+          );
+          return;
+        }
+      }
+
+      addAssistantMessage(
+        'The target is still on the page, but browser actions aren’t connected yet (they are coming in the next feature group), so nothing was changed.',
+      );
     },
-    [addAssistantMessage, proposedAction],
+    [addAssistantMessage, checkElement, proposedAction],
+  );
+
+  /** Reacts to the page changing under the conversation. */
+  const handlePageEvent = useCallback(
+    (event: PageEvent) => {
+      if (event.type === 'navigated') {
+        const hadContext =
+          sessionRef.current.listed !== null ||
+          sessionRef.current.selectedId !== null ||
+          proposedAction !== null;
+
+        const { declinedOrigins, lastAnswer } = sessionRef.current;
+        cancelPending();
+        // A "no" to cloud AI holds for the site for the whole session.
+        sessionRef.current = { ...INITIAL_SESSION, lastAnswer, declinedOrigins };
+
+        if (hadContext) {
+          addAssistantMessage(
+            `You are now on ${event.title || 'a different page'}. I cleared my references to the previous page and any pending action.`,
+          );
+        }
+        return;
+      }
+
+      const { change } = event;
+      const notes: string[] = [];
+
+      if (change.reasons.includes('dialog-opened')) notes.push('A dialog opened on the page.');
+      if (change.reasons.includes('dialog-closed')) notes.push('A dialog closed.');
+      notes.push(...change.announcements);
+
+      if (notes.length > 0) addAssistantMessage(`Page update: ${notes.join(' ')}`);
+    },
+    [addAssistantMessage, cancelPending, proposedAction],
   );
 
   return {
     announcement,
+    clearConversation,
+    consentRequest,
+    handlePageEvent,
     isBusy: status === 'thinking',
     messages,
     proposedAction,

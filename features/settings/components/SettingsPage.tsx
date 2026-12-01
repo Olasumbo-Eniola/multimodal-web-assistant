@@ -6,8 +6,13 @@ import type {
   AssistantSettingsPatch,
 } from '../types';
 import { SpeechSettingsGroup } from './SpeechSettingsGroup';
+import { AiSettingsGroup } from './AiSettingsGroup';
+import type { AiSettings } from '../../ai/types';
 
 interface SettingsPageProps {
+  aiSettings: AiSettings;
+  aiSettingsError: string | null;
+  onAiSettingsChange: (patch: Partial<AiSettings>) => void;
   isLoaded: boolean;
   onClose: () => void;
   onPersistenceChange: (shouldPersist: boolean) => Promise<void>;
@@ -19,6 +24,9 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({
+  aiSettings,
+  aiSettingsError,
+  onAiSettingsChange,
   isLoaded,
   onClose,
   onPersistenceChange,
@@ -85,6 +93,8 @@ export function SettingsPage({
             </span>
           </label>
         </fieldset>
+
+        <AiSettingsGroup settings={aiSettings} error={aiSettingsError} onChange={onAiSettingsChange} />
 
         <SpeechSettingsGroup
           settings={settings}

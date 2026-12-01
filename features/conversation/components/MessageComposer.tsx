@@ -5,9 +5,10 @@ import { MicrophoneButton } from './MicrophoneButton';
 interface MessageComposerProps {
   isBusy: boolean;
   onSend: (content: string) => Promise<boolean>;
+  onClear: () => void;
 }
 
-export function MessageComposer({ isBusy, onSend }: MessageComposerProps) {
+export function MessageComposer({ isBusy, onSend, onClear }: MessageComposerProps) {
   const [message, setMessage] = useState('');
 
   async function submitMessage(event?: FormEvent) {
@@ -60,6 +61,9 @@ export function MessageComposer({ isBusy, onSend }: MessageComposerProps) {
           disabled={isBusy || !message.trim()}
         >
           {isBusy ? 'Sending…' : 'Send message'}
+        </button>
+        <button className="button button--secondary" type="button" onClick={onClear}>
+          Clear conversation
         </button>
       </div>
     </form>

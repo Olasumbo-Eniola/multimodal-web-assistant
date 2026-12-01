@@ -7,6 +7,6 @@ export default defineConfig({
   plugins: [WxtVitest()],
   test: {
     include: ['**/*.test.ts', '**/*.test.tsx'],
-    exclude: ['node_modules', '.output', '.wxt'],
+    exclude: ['**/node_modules/**', '.output', '.wxt', 'server/**'],
   },
 });

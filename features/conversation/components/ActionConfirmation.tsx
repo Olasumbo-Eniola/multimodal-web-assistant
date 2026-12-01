@@ -28,11 +28,12 @@ export function ActionConfirmation({
         </div>
       </dl>
       <p className="prototype-note">
-        Interface prototype: confirming will not change the webpage.
+        Browser actions arrive in the next update. Confirming checks that the
+        target is still on the page but does not change the page.
       </p>
       <div className="button-group">
         <button className="button button--primary" type="button" onClick={onConfirm}>
-          Confirm mock action
+          Confirm
         </button>
         <button className="button button--secondary" type="button" onClick={onCancel}>
           Cancel

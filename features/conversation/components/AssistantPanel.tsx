@@ -3,10 +3,15 @@ import { useCallback, useRef, useState } from 'react';
 import { useAssistantSettings } from '../../settings/useAssistantSettings';
 import { useConversation } from '../useConversation';
 import { ActionConfirmation } from './ActionConfirmation';
+import { ConsentPrompt } from './ConsentPrompt';
+import { useAiSettings } from '@/features/ai/settings/useAiSettings';
 import { AssistantHeader } from './AssistantHeader';
 import { MessageComposer } from './MessageComposer';
 import { MessageList } from './MessageList';
 import { SettingsPage } from '../../settings/components/SettingsPage';
+import { PageConnectionStatus } from '../../page-connection/components/PageConnectionStatus';
+import { usePageConnection } from '../../page-connection/usePageConnection';
+import { usePageModel, type PageEvent } from '../../page-model/usePageModel';
 
 export function AssistantPanel() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -21,6 +26,23 @@ export function AssistantPanel() {
     updatePersistence,
     updateSettings,
   } = useAssistantSettings();
+
+  const { aiSettings, aiSettingsError, updateAiSettings } = useAiSettings();
+
+  const {
+    connection,
+    hasAllSitesAccess,
+    reconnect,
+    requestAllSitesAccess,
+  } = usePageConnection();
+
+  // The conversation reacts to page events, but is created after the page
+  // model it reads from, so events are forwarded through a ref.
+  const pageEventHandlerRef = useRef<(event: PageEvent) => void>(() => undefined);
+  const { allowSite, askAI, checkElement, getSnapshot } = usePageModel({
+    connection,
+    onPageEvent: useCallback((event: PageEvent) => pageEventHandlerRef.current(event), []),
+  });
 
   const closeSettings = useCallback(() => {
     setIsSettingsOpen(false);
@@ -40,6 +62,9 @@ export function AssistantPanel() {
 
   const {
     announcement,
+    clearConversation,
+    consentRequest,
+    handlePageEvent,
     isBusy,
     messages,
     proposedAction,
@@ -47,11 +72,17 @@ export function AssistantPanel() {
     sendMessage,
     status,
   } = useConversation({
+    allowSite,
+    askAI,
+    checkElement,
+    getSnapshot,
     onSettingsAdjust: adjustSetting,
     onSettingsChange: updateSettings,
     onUiCommand: handleUiCommand,
     settingsArePersistent: persistAcrossSessions,
   });
+
+  pageEventHandlerRef.current = handlePageEvent;
 
   return (
     <div className="assistant-panel">
@@ -64,6 +95,14 @@ export function AssistantPanel() {
           Skip to message input
         </a>
         <AssistantHeader
+          connectionStatus={
+            <PageConnectionStatus
+              connection={connection}
+              hasAllSitesAccess={hasAllSitesAccess}
+              onReconnect={() => void reconnect()}
+              onRequestAllSitesAccess={requestAllSitesAccess}
+            />
+          }
           status={status}
           isSettingsOpen={isSettingsOpen}
           settingsButtonRef={settingsButtonRef}
@@ -71,20 +110,34 @@ export function AssistantPanel() {
         />
         <main className="panel-content">
           <MessageList messages={messages} isBusy={isBusy} />
+          {consentRequest && (
+            <ConsentPrompt
+              origin={consentRequest.origin}
+              disabled={isBusy}
+              onAnswer={(answer) => void sendMessage(answer)}
+            />
+          )}
           {proposedAction && (
             <ActionConfirmation
               action={proposedAction}
-              onConfirm={() => resolveAction(true)}
-              onCancel={() => resolveAction(false)}
+              onConfirm={() => void resolveAction(true)}
+              onCancel={() => void resolveAction(false)}
             />
           )}
         </main>
         <div>
-          <MessageComposer isBusy={isBusy} onSend={sendMessage} />
+          <MessageComposer
+            isBusy={isBusy}
+            onSend={sendMessage}
+            onClear={clearConversation}
+          />
         </div>
       </div>
       {isSettingsOpen && (
         <SettingsPage
+          aiSettings={aiSettings}
+          aiSettingsError={aiSettingsError}
+          onAiSettingsChange={(patch) => void updateAiSettings(patch)}
           isLoaded={areSettingsLoaded}
           persistenceError={persistenceError}
           settings={settings}
