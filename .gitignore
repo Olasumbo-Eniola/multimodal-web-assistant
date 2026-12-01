@@ -24,3 +24,6 @@ web-ext.config.ts
 *.njsproj
 *.sln
 *.sw?
+
+# Local working plan (not committed)
+docs/IMPLEMENTATION_PLAN.md
