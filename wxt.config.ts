@@ -1,8 +1,30 @@
+import { readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { defineConfig } from 'wxt';
+
+const pdfJsPackage = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 
 // See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  hooks: {
+    'build:publicAssets': async (_, files) => {
+      // Keep the worker and its text decoding data inside the extension.
+      files.push(
+        { absoluteSrc: join(pdfJsPackage, 'build/pdf.worker.min.mjs'), relativeDest: 'pdfjs/pdf.worker.min.mjs' },
+        { absoluteSrc: join(pdfJsPackage, 'LICENSE'), relativeDest: 'pdfjs/LICENSE' },
+      );
+      for (const directory of ['cmaps', 'standard_fonts']) {
+        for (const name of await readdir(join(pdfJsPackage, directory))) {
+          files.push({
+            absoluteSrc: join(pdfJsPackage, directory, name),
+            relativeDest: `pdfjs/${directory}/${name}`,
+          });
+        }
+      }
+    },
+  },
   manifest: {
     name: 'Web Access Assistant',
     description:

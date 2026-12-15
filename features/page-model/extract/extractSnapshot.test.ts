@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { PageInfo } from '@/shared/messaging/protocol';
 import type { PageSnapshot, SnapshotElement } from '../types';
 import { ElementRegistry } from './elementRegistry';
-import { extractSnapshot } from './extractSnapshot';
+import { extractSnapshot, screenBox } from './extractSnapshot';
 
 const page: PageInfo = {
   title: 'Fixture',
@@ -225,5 +225,32 @@ describe('ElementRegistry.check', () => {
 
     button.remove();
     expect(registry.check(id, describe).status).toBe('removed');
+  });
+});
+
+describe('screenBox', () => {
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+
+  it('scales an on-screen element to 0–1000 of the viewport, clipped to its edges', () => {
+    const element = document.createElement('button');
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+
+    element.getBoundingClientRect = () => rect(0, 0, width / 2, height / 4);
+    expect(screenBox(element, document)).toEqual([0, 0, 500, 250]);
+
+    element.getBoundingClientRect = () => rect(-50, height - 10, 100, 100);
+    expect(screenBox(element, document)?.[3]).toBe(1000);
+  });
+
+  it('gives no box for off-screen or empty elements', () => {
+    const element = document.createElement('button');
+
+    element.getBoundingClientRect = () => rect(0, window.innerHeight + 5, 100, 20);
+    expect(screenBox(element, document)).toBeUndefined();
+
+    element.getBoundingClientRect = () => rect(10, 10, 0, 0);
+    expect(screenBox(element, document)).toBeUndefined();
   });
 });

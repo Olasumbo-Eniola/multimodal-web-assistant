@@ -57,6 +57,22 @@ export function AiSettingsGroup({ settings, error, onChange }: AiSettingsGroupPr
         </span>
       </label>
 
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={settings.screenCapture}
+          disabled={settings.privateMode || !settings.cloudEnabled}
+          onChange={(event) => onChange({ screenCapture: event.target.checked })}
+        />
+        <span>
+          <strong>Let Gemini look at the screen</strong>
+          <small>
+            When the page’s text isn’t enough, or you ask about how something looks, a picture of the visible page is
+            sent too. Never while a password or card number is filled in.
+          </small>
+        </span>
+      </label>
+
       <label className="settings-field" htmlFor="proxy-url">
         <span>AI service address</span>
         <input

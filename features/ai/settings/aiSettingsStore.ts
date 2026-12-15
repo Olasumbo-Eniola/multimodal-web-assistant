@@ -36,6 +36,7 @@ export function normalizeAiSettings(value: unknown): AiSettings {
     cloudEnabled: typeof raw.cloudEnabled === 'boolean' ? raw.cloudEnabled : DEFAULT_AI_SETTINGS.cloudEnabled,
     proxyUrl: isProxyUrl(raw.proxyUrl) ? raw.proxyUrl.replace(/\/+$/, '') : DEFAULT_PROXY_URL,
     allowedOrigins: Array.isArray(raw.allowedOrigins) ? [...new Set(raw.allowedOrigins.filter(isOrigin))] : [],
+    screenCapture: typeof raw.screenCapture === 'boolean' ? raw.screenCapture : DEFAULT_AI_SETTINGS.screenCapture,
   };
 }
 

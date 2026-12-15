@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { webTabUrl } from '@/features/pdf/source/readPdfSource';
 import {
   fail,
   isPageInfo,
+  isPanelReconnectEvent,
   pageConnectRequest,
   parseResult,
   type MessageError,
@@ -42,6 +44,7 @@ export function usePageConnection() {
     status: 'checking',
   });
   const [hasAllSitesAccess, setHasAllSitesAccess] = useState(false);
+  const [pdfTabId, setPdfTabId] = useState<number | null>(null);
   const windowIdRef = useRef<number | null>(null);
   const activeTabIdRef = useRef<number | null>(null);
   const requestIdRef = useRef(0);
@@ -51,6 +54,7 @@ export function usePageConnection() {
     const isCurrent = () => requestId === requestIdRef.current;
 
     setConnection({ status: 'checking' });
+    setPdfTabId(null);
 
     try {
       if (windowIdRef.current === null) {
@@ -78,10 +82,16 @@ export function usePageConnection() {
       }
 
       activeTabIdRef.current = tab.id;
+      const url = webTabUrl(tab.url);
+      if (url && /\.pdf$/i.test(url.pathname)) setPdfTabId(tab.id);
 
       const result = await requestConnection(tab.id);
 
       if (!isCurrent()) return;
+
+      // A PDF served from a URL without a .pdf suffix may still be open in
+      // the built-in viewer, where the normal page agent cannot connect.
+      if (!result.ok && (url || tab.url === undefined)) setPdfTabId(tab.id);
 
       setConnection(
         result.ok
@@ -146,11 +156,22 @@ export function usePageConnection() {
       void connect();
     };
 
+    const onMessage = (message: unknown, sender: { id?: string }) => {
+      if (
+        sender.id === browser.runtime.id &&
+        isPanelReconnectEvent(message) &&
+        message.windowId === windowIdRef.current
+      ) {
+        void connect();
+      }
+    };
+
     browser.tabs.onActivated.addListener(onActivated);
     browser.tabs.onUpdated.addListener(onUpdated);
     browser.tabs.onRemoved.addListener(onRemoved);
     browser.permissions.onAdded.addListener(onPermissionsChanged);
     browser.permissions.onRemoved.addListener(onPermissionsChanged);
+    browser.runtime.onMessage.addListener(onMessage);
 
     return () => {
       browser.tabs.onActivated.removeListener(onActivated);
@@ -158,12 +179,14 @@ export function usePageConnection() {
       browser.tabs.onRemoved.removeListener(onRemoved);
       browser.permissions.onAdded.removeListener(onPermissionsChanged);
       browser.permissions.onRemoved.removeListener(onPermissionsChanged);
+      browser.runtime.onMessage.removeListener(onMessage);
     };
   }, [connect, refreshAccess]);
 
   return {
     connection,
     hasAllSitesAccess,
+    pdfTabId,
     reconnect: connect,
     requestAllSitesAccess,
   };

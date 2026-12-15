@@ -9,6 +9,8 @@ import {
 } from '@/shared/messaging/protocol';
 import { isPageSnapshot } from '@/features/page-model/validate';
 import { allowSite, converse } from '@/features/ai/background/converse';
+import { captureVisibleScreen } from '@/features/ai/background/screen';
+import { describeImage } from '@/features/ai/background/describeImage';
 import { readAiSettings, writeAiSettings } from '@/features/ai/settings/aiSettingsStore';
 import {
   AGENT_REPLY_TIMEOUT_MS,
@@ -41,6 +43,7 @@ export async function handlePanelRequest(
       return converse(request, {
         readSettings: readAiSettings,
         getSnapshot,
+        captureScreen: captureVisibleScreen,
         fetch: (...args) => fetch(...args),
       });
     case 'ai/allow-site':
@@ -51,6 +54,8 @@ export async function handlePanelRequest(
           await writeAiSettings({ allowedOrigins: [...settings.allowedOrigins, origin] });
         },
       });
+    case 'ai/describe-image':
+      return describeImage(request, { readSettings: readAiSettings, fetch: (...args) => fetch(...args) });
     default:
       return fail('invalid-message', 'The assistant received an unknown request.');
   }
@@ -65,8 +70,9 @@ export function registerPanelMessageRouter(): void {
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!isPanelRequest(message)) return false;
 
-    const fromOwnPage =
-      sender.id === browser.runtime.id && sender.tab === undefined;
+    const fromReader = message.type === 'ai/describe-image'
+      && sender.url?.split(/[?#]/, 1)[0] === browser.runtime.getURL('/pdf-reader.html');
+    const fromOwnPage = sender.id === browser.runtime.id && (sender.tab === undefined || fromReader);
 
     if (!fromOwnPage) {
       sendResponse(fail('invalid-message', 'Request rejected.'));

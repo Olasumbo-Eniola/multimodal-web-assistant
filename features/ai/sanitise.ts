@@ -1,7 +1,6 @@
 import type { PageSnapshot, SnapshotElement } from '@/features/page-model/types';
 import { byId, inContent } from '@/features/page-model/queries';
 import { clip } from '@/shared/text/text';
-import { tokens } from '@/shared/text/words';
 import type { ConversationTurn, ConverseRequestBody } from './types';
 
 /**
@@ -14,11 +13,11 @@ import type { ConversationTurn, ConverseRequestBody } from './types';
 export const REQUEST_LIMITS = {
   input: 500,
   title: 300,
-  sections: 12,
+  sections: 400,
   sectionChars: 2500,
-  totalSectionChars: 14000,
-  outline: 200,
-  name: 200,
+  totalSectionChars: 40000,
+  outline: 600,
+  name: 150,
   turns: 6,
   turnChars: 1000,
 } as const;
@@ -45,56 +44,36 @@ export function redact(text: string): string {
     .replace(PHONE_CANDIDATE, (match) => (looksLikePhone(match) ? REDACTED : match));
 }
 
-/** Meaningful singular words, for matching sections to the request. */
-function words(text: string): Set<string> {
-  return new Set(tokens(text).filter((w) => w.length > 2));
-}
-
 interface Candidate {
   id: string;
   heading?: string;
   text: string;
   order: number;
-  score: number;
   content: boolean;
 }
 
 /**
- * Picks the sections most relevant to the request: the opening content, then
- * sections sharing words with the request (or recent conversation), then the
- * rest in page order until the budget runs out.
+ * Sends the page's text so Gemini can judge relevance by meaning, not by
+ * shared words: a question about shirts must still reach a section that only
+ * says "polos" or "button-downs". Snapshots are already size-capped, so this
+ * normally sends everything; on a page past the budget, main content is kept
+ * before navigation, headers and footers. Page order is always preserved.
  */
-function pickSections(snapshot: PageSnapshot, query: string): ConverseRequestBody['sections'] {
+function pickSections(snapshot: PageSnapshot): ConverseRequestBody['sections'] {
   const elements = byId(snapshot);
   const isContent = inContent(snapshot);
-  const queryWords = words(query);
 
   const candidates: Candidate[] = snapshot.sections
-    .map((section, order) => {
-      const heading = section.headingId ? elements.get(section.headingId)?.name : undefined;
-      const sectionWords = words(`${heading ?? ''} ${section.text}`);
-      let score = 0;
-      for (const w of queryWords) if (sectionWords.has(w)) score += 1;
-      return {
-        id: section.headingId ?? `s${order}`,
-        heading,
-        text: section.text,
-        order,
-        score,
-        content: isContent(section),
-      };
-    })
+    .map((section, order) => ({
+      id: section.headingId ?? `s${order}`,
+      heading: section.headingId ? elements.get(section.headingId)?.name : undefined,
+      text: section.text,
+      order,
+      content: isContent(section),
+    }))
     .filter((c) => c.text.trim().length > 0);
 
-  const content = candidates.filter((c) => c.content);
-  const pool = content.length > 0 ? content : candidates;
-  const first = pool[0];
-  const ranked = [
-    ...(first ? [first] : []),
-    ...pool.filter((c) => c !== first && c.score > 0).sort((a, b) => b.score - a.score || a.order - b.order),
-    ...pool.filter((c) => c !== first && c.score === 0),
-  ];
-
+  const ranked = [...candidates.filter((c) => c.content), ...candidates.filter((c) => !c.content)];
   const chosen: Candidate[] = [];
   const seen = new Set<string>();
   let total = 0;
@@ -121,20 +100,29 @@ function pickSections(snapshot: PageSnapshot, query: string): ConverseRequestBod
 
 const KIND_ORDER: SnapshotElement['kind'][] = ['heading', 'landmark', 'field', 'button', 'link', 'image'];
 
-/** Names of things on the page, so the model can point at real items by id. */
+/**
+ * Things on the page, so the model can point at real items by id. Items on
+ * screen carry their position (to match a screen picture) and are kept even
+ * without a name, since those are exactly what a sighted look can explain.
+ */
 function buildOutline(snapshot: PageSnapshot): ConverseRequestBody['outline'] {
   const usable = snapshot.elements.filter((e) => {
     if (e.kind === 'field' && e.field?.sensitive) return false;
-    if (e.kind === 'image' && (e.image?.decorative || !e.name)) return false;
-    return e.kind === 'landmark' || Boolean(e.name);
+    if (e.kind === 'image' && e.image?.decorative) return false;
+    return e.kind === 'landmark' || Boolean(e.name) || Boolean(e.box);
   });
 
-  const ordered = KIND_ORDER.flatMap((kind) => usable.filter((e) => e.kind === kind));
+  // On-screen items first when the list is too long, then by kind.
+  const byKind = (items: SnapshotElement[]) => KIND_ORDER.flatMap((kind) => items.filter((e) => e.kind === kind));
+  const kept = new Set(
+    [...byKind(usable.filter((e) => e.box)), ...byKind(usable.filter((e) => !e.box))].slice(0, REQUEST_LIMITS.outline),
+  );
 
-  return ordered.slice(0, REQUEST_LIMITS.outline).map((e) => ({
+  return byKind(usable.filter((e) => kept.has(e))).map((e) => ({
     id: e.id,
     kind: e.kind,
-    name: clip(redact(e.name || e.role), REQUEST_LIMITS.name) || e.role,
+    name: e.name ? clip(redact(e.name), REQUEST_LIMITS.name) : e.kind === 'landmark' ? e.role : '',
+    ...(e.box ? { box: e.box } : {}),
   }));
 }
 
@@ -147,7 +135,6 @@ export function buildConverseRequest(
     role: turn.role,
     text: clip(redact(turn.text), REQUEST_LIMITS.turnChars),
   }));
-  const query = [input, ...recent.filter((t) => t.role === 'user').map((t) => t.text)].join(' ');
 
   return {
     task: 'converse',
@@ -158,7 +145,7 @@ export function buildConverseRequest(
       origin: snapshot.page.origin,
       lang: snapshot.page.lang,
     },
-    sections: pickSections(snapshot, query),
+    sections: pickSections(snapshot),
     outline: buildOutline(snapshot),
     conversation: recent.filter((t) => t.text.length > 0),
   };

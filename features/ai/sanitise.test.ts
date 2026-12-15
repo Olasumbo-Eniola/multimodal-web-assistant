@@ -54,12 +54,38 @@ describe('buildConverseRequest', () => {
     expect(body.outline.every((item) => ids.has(item.id))).toBe(true);
   });
 
-  it('sends content sections in page order, with relevant ones included', () => {
+  it('sends all page text in page order, navigation included', () => {
     const body = buildConverseRequest(snapshotOf(PAGE), 'where are shirts', []);
 
-    expect([...new Set(body.sections.map((s) => s.heading))]).toEqual(['Store', 'Clothing', 'Contact']);
+    expect([...new Set(body.sections.map((s) => s.heading ?? s.text))]).toEqual(['Home', 'Store', 'Clothing', 'Contact']);
     expect(new Set(body.sections.map((s) => s.id)).size).toBe(body.sections.length);
     expect(body.sections.every((s) => /^[es]\d+$/.test(s.id))).toBe(true);
+  });
+
+  it('sends text by meaning, not shared words: a polo section reaches a question about shirts', () => {
+    const filler = Array.from({ length: 20 }, (_, i) => `<h2>Department ${i}</h2><p>Kitchen item ${i}.</p>`).join('');
+    const body = buildConverseRequest(
+      snapshotOf(`<main><h1>Store</h1><p>Welcome.</p>${filler}<h2>New in</h2><p>Classic pique polo, navy.</p></main>`),
+      'are there any shirts here?',
+      [],
+    );
+
+    expect(body.sections.some((s) => s.text.includes('pique polo'))).toBe(true);
+    expect(body.sections.map((s) => s.heading)).toContain('Department 19');
+  });
+
+  it('keeps on-screen items without a name, with their position, so a screen picture can be matched', () => {
+    const snapshot = snapshotOf('<main><h1>Shop</h1><button></button><button></button><img src="x.jpg"></main>');
+    const [onScreen, offScreen] = snapshot.elements.filter((e) => e.kind === 'button');
+    const image = snapshot.elements.find((e) => e.kind === 'image')!;
+    onScreen!.box = [900, 10, 950, 60];
+    image.box = [0, 100, 500, 600];
+
+    const body = buildConverseRequest(snapshot, 'what is the icon at the top right?', []);
+
+    expect(body.outline).toContainEqual({ id: onScreen!.id, kind: 'button', name: '', box: [900, 10, 950, 60] });
+    expect(body.outline).toContainEqual({ id: image.id, kind: 'image', name: '', box: [0, 100, 500, 600] });
+    expect(body.outline.some((item) => item.id === offScreen!.id)).toBe(false);
   });
 
   it('keeps only the last 6 turns, redacted', () => {

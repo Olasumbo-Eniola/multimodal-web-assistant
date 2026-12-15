@@ -1,7 +1,17 @@
-import { fail, isRecord, ok, type Result } from '@/shared/messaging/protocol';
+import { fail, ok, type Result } from '@/shared/messaging/protocol';
 import type { PageSnapshot } from '@/features/page-model/types';
 import { buildConverseRequest } from '../sanitise';
-import { isConverseAnswer, type AiSettings, type CloudGrant, type ConversationTurn, type ConverseAnswer } from '../types';
+import {
+  isConverseAnswer,
+  type AiSettings,
+  type CloudGrant,
+  type ConversationTurn,
+  type ConverseAnswer,
+  type ConverseRequestBody,
+  type ScreenImage,
+} from '../types';
+import { screenIsSafeToCapture, screenReason } from './screen';
+import { postAssist } from './proxy';
 
 /**
  * The only path from the extension to the cloud. Private mode, the cloud
@@ -10,11 +20,11 @@ import { isConverseAnswer, type AiSettings, type CloudGrant, type ConversationTu
  * taken from the page agent here and sanitised before it leaves.
  */
 
-export const PROXY_TIMEOUT_MS = 25_000;
-
 export interface ConverseDeps {
   readSettings: () => Promise<AiSettings>;
   getSnapshot: (tabId: number) => Promise<Result<PageSnapshot>>;
+  /** Picture of the visible tab, or null when it can't be taken. */
+  captureScreen: (tabId: number) => Promise<ScreenImage | null>;
   fetch: typeof fetch;
   timeoutMs?: number;
 }
@@ -30,6 +40,8 @@ export interface ConverseResult {
   answer: ConverseAnswer;
   /** Snapshot revision the answer is based on (ids refer to it). */
   revision: number;
+  /** Whether a picture of the screen was sent with the question. */
+  usedScreen: boolean;
 }
 
 export const CLOUD_OFF_MESSAGE = 'Cloud AI is off, so I answered on this device.';
@@ -52,31 +64,34 @@ export async function converse(request: ConverseInput, deps: ConverseDeps): Prom
   }
 
   const body = buildConverseRequest(snapshot.data, request.input, request.conversation);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? PROXY_TIMEOUT_MS);
+  const canLook = settings.screenCapture && screenIsSafeToCapture(snapshot.data);
+  const look = () => (canLook ? deps.captureScreen(request.tabId) : Promise.resolve(null));
 
-  try {
-    const response = await deps.fetch(`${settings.proxyUrl}/v1/assist`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-      credentials: 'omit',
-    });
+  // Asked to look, or described something by how it looks: send the picture now.
+  let screen = screenReason(request.input) ? await look() : null;
+  let answer = await ask({ ...body, ...(screen ? { screen } : {}) }, settings, deps);
 
-    if (!response.ok) return fail('ai-unavailable', UNAVAILABLE_MESSAGE);
-
-    const json: unknown = await response.json();
-    if (!isRecord(json) || json.task !== 'converse' || !isConverseAnswer(json.result)) {
-      return fail('ai-unavailable', UNAVAILABLE_MESSAGE);
+  // Gemini found the text wasn't enough (unlabelled items, pictures): look and ask again.
+  if (answer.ok && answer.data.needsScreen && !screen) {
+    screen = await look();
+    if (screen) {
+      const second = await ask({ ...body, screen }, settings, deps);
+      // Keep the text-only answer if the second call fails.
+      if (second.ok) answer = second;
+      else screen = null;
     }
-
-    return ok({ answer: json.result, revision: snapshot.data.revision });
-  } catch {
-    return fail('ai-unavailable', UNAVAILABLE_MESSAGE);
-  } finally {
-    clearTimeout(timer);
   }
+
+  if (!answer.ok) return answer;
+  return ok({ answer: answer.data, revision: snapshot.data.revision, usedScreen: Boolean(screen) });
+}
+
+async function ask(
+  body: ConverseRequestBody,
+  settings: AiSettings,
+  deps: ConverseDeps,
+): Promise<Result<ConverseAnswer>> {
+  return postAssist(settings.proxyUrl, body, isConverseAnswer, UNAVAILABLE_MESSAGE, deps);
 }
 
 /** Origin of the page in a tab, from the page agent (for "always allow on this site"). */

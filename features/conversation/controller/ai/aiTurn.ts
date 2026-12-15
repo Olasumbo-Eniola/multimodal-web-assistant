@@ -26,7 +26,7 @@ const LOCAL_INTENTS = new Set<Intent['type']>(['cancel', 'repeat', 'more', 'clea
 const MAX_OFFERS = 3;
 
 const CONSENT_MESSAGE =
-  'To answer that, I’d send your question and this page’s text to Google Gemini. Form entries and personal details are never sent. Allow once, always allow on this site, or no?';
+  'To answer that, I’d send your question and this page’s text to Google Gemini, and sometimes a picture of what’s on screen. Form entries are never sent, and no picture is taken while a password or card number is filled in. Allow once, always allow on this site, or no?';
 const UNAVAILABLE_NOTE = '(I couldn’t reach the AI service, so that was a basic answer.)';
 
 export async function routesToAI(intent: Intent, state: SessionState, ctx: ControllerContext): Promise<boolean> {

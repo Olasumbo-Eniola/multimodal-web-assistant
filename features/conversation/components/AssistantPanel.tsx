@@ -32,6 +32,7 @@ export function AssistantPanel() {
   const {
     connection,
     hasAllSitesAccess,
+    pdfTabId,
     reconnect,
     requestAllSitesAccess,
   } = usePageConnection();
@@ -99,6 +100,7 @@ export function AssistantPanel() {
             <PageConnectionStatus
               connection={connection}
               hasAllSitesAccess={hasAllSitesAccess}
+              pdfTabId={pdfTabId}
               onReconnect={() => void reconnect()}
               onRequestAllSitesAccess={requestAllSitesAccess}
             />

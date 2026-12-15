@@ -14,6 +14,7 @@ import type { PageChange } from '@/features/page-model/agent/pageObserver';
 import type { PageSnapshot } from '@/features/page-model/types';
 import type { CloudGrant, ConversationTurn, ConverseAnswer } from '@/features/ai/types';
 import { isConverseAnswer } from '@/features/ai/types';
+import { isImageDescriptionInput, type ImageDescription, type ImageDescriptionInput } from '@/features/ai/imageDescription';
 import { isRecord, type UnknownRecord } from '@/shared/guards';
 
 export const MESSAGE_CHANNEL = 'web-access-assistant';
@@ -101,6 +102,7 @@ export type PanelRequest = Channel &
         grant: CloudGrant;
       }
     | { type: 'ai/allow-site'; tabId: number }
+    | ({ type: 'ai/describe-image'; grant: 'once' } & ImageDescriptionInput)
   );
 
 /** Background → page agent. */
@@ -114,12 +116,16 @@ export type AgentRequest = Channel &
 /** Page agent → extension pages (broadcast; not a request). */
 export type AgentEvent = Channel & { type: 'agent/page-changed'; change: PageChange };
 
+/** Background → side panel, after the toolbar button or shortcut gave access to the current tab. */
+export type PanelEvent = Channel & { type: 'panel/reconnect'; windowId: number };
+
 export interface ResponseMap {
   'page/connect': PageInfo;
   'page/snapshot': PageSnapshot;
   'page/check-element': ElementCheckResult;
   'ai/converse': { answer: ConverseAnswer; revision: number };
   'ai/allow-site': { origin: string };
+  'ai/describe-image': ImageDescription;
   'agent/ping': PageInfo;
   'agent/snapshot': PageSnapshot;
   'agent/check-element': ElementCheckResult;
@@ -172,6 +178,8 @@ export function isPanelRequest(value: unknown): value is PanelRequest {
       );
     case 'ai/allow-site':
       return isTabId(value.tabId);
+    case 'ai/describe-image':
+      return value.grant === 'once' && isImageDescriptionInput(value);
     default:
       return false;
   }
@@ -296,6 +304,10 @@ export function aiAllowSiteRequest(tabId: number): PanelRequest {
   return { channel: MESSAGE_CHANNEL, type: 'ai/allow-site', tabId };
 }
 
+export function imageDescriptionRequest(input: ImageDescriptionInput): PanelRequest {
+  return { ...input, channel: MESSAGE_CHANNEL, type: 'ai/describe-image', grant: 'once' };
+}
+
 export function agentPingRequest(): AgentRequest {
   return { channel: MESSAGE_CHANNEL, type: 'agent/ping' };
 }
@@ -310,6 +322,14 @@ export function agentCheckElementRequest(elementId: string): AgentRequest {
 
 export function pageChangedEvent(change: PageChange): AgentEvent {
   return { channel: MESSAGE_CHANNEL, type: 'agent/page-changed', change };
+}
+
+export function panelReconnectEvent(windowId: number): PanelEvent {
+  return { channel: MESSAGE_CHANNEL, type: 'panel/reconnect', windowId };
+}
+
+export function isPanelReconnectEvent(value: unknown): value is PanelEvent {
+  return isOnChannel(value) && value.type === 'panel/reconnect' && isTabId(value.windowId);
 }
 
 export { isOnChannel, isRecord };

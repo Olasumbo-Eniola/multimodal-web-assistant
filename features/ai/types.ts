@@ -18,6 +18,8 @@ export interface ConverseAnswer {
   citations: string[];
   notFound: boolean;
   offers: ConverseOffer[];
+  /** Gemini would answer better with a picture of the screen. */
+  needsScreen?: boolean;
 }
 
 export interface ConversationTurn {
@@ -37,6 +39,8 @@ export interface AiSettings {
   proxyUrl: string;
   /** Sites the user chose "always allow" for. */
   allowedOrigins: string[];
+  /** Let Gemini look at a picture of the visible page when it helps. */
+  screenCapture: boolean;
 }
 
 export const DEFAULT_PROXY_URL = 'http://localhost:8787';
@@ -46,6 +50,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   cloudEnabled: true,
   proxyUrl: DEFAULT_PROXY_URL,
   allowedOrigins: [],
+  screenCapture: true,
 };
 
 /** Request body for POST /v1/assist with task "converse". */
@@ -55,8 +60,20 @@ export interface ConverseRequestBody {
   detail: 'brief';
   page: { title: string; origin: string; lang?: string | null };
   sections: { id: string; heading?: string; text: string }[];
-  outline: { id: string; kind: 'heading' | 'landmark' | 'link' | 'button' | 'field' | 'image'; name: string }[];
+  outline: {
+    id: string;
+    kind: 'heading' | 'landmark' | 'link' | 'button' | 'field' | 'image';
+    name: string;
+    box?: [number, number, number, number];
+  }[];
   conversation: ConversationTurn[];
+  screen?: ScreenImage;
+}
+
+/** A picture of the visible part of the tab, base64 without the data: prefix. */
+export interface ScreenImage {
+  mimeType: 'image/jpeg';
+  data: string;
 }
 
 const ACTIONS: readonly string[] = ['navigate', 'focus', 'click'];
@@ -69,6 +86,7 @@ export function isConverseAnswer(value: unknown): value is ConverseAnswer {
     Array.isArray(value.citations) &&
     value.citations.every((id) => typeof id === 'string') &&
     typeof value.notFound === 'boolean' &&
+    (value.needsScreen === undefined || typeof value.needsScreen === 'boolean') &&
     Array.isArray(value.offers) &&
     value.offers.every(
       (offer) =>
@@ -87,6 +105,7 @@ export function isAiSettings(value: unknown): value is AiSettings {
     typeof value.privateMode === 'boolean' &&
     typeof value.cloudEnabled === 'boolean' &&
     typeof value.proxyUrl === 'string' &&
+    typeof value.screenCapture === 'boolean' &&
     Array.isArray(value.allowedOrigins) &&
     value.allowedOrigins.every((origin) => typeof origin === 'string')
   );

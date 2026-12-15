@@ -331,6 +331,11 @@ export function extractSnapshot(
       if (currentSectionId && kind !== 'heading') entry.sectionId = currentSectionId;
       if (ctx.landmarkId && kind !== 'landmark') entry.landmarkId = ctx.landmarkId;
 
+      if (kind !== 'landmark') {
+        const box = screenBox(element, doc);
+        if (box) entry.box = box;
+      }
+
       if (kind === 'heading') {
         entry.level = getHeadingLevel(element) ?? 2;
       } else if (kind === 'link') {
@@ -413,6 +418,20 @@ export function extractSnapshot(
 
   registry.prune();
   return snapshot;
+}
+
+/** The element's position in the viewport, scaled to 0–1000; undefined when off screen. */
+export function screenBox(element: Element, doc: Document): SnapshotElement['box'] {
+  const width = doc.defaultView?.innerWidth ?? 0;
+  const height = doc.defaultView?.innerHeight ?? 0;
+  if (width <= 0 || height <= 0) return undefined;
+
+  const rect = element.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return undefined;
+  if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= width || rect.top >= height) return undefined;
+
+  const scale = (value: number, max: number) => Math.round((Math.min(Math.max(value, 0), max) / max) * 1000);
+  return [scale(rect.left, width), scale(rect.top, height), scale(rect.right, width), scale(rect.bottom, height)];
 }
 
 function imageIsDecorative(element: Element): boolean {

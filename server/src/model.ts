@@ -8,6 +8,8 @@ export interface GenerateRequest {
   systemInstruction: string;
   prompt: string;
   jsonSchema: unknown;
+  /** Optional picture sent alongside the prompt (base64, no data: prefix). */
+  image?: { mimeType: string; data: string };
   signal: AbortSignal;
 }
 
@@ -34,10 +36,12 @@ const THINKING: Record<NonNullable<GeminiOptions['thinkingLevel']>, ThinkingLeve
 export function createGeminiModel({ apiKey, model, fallbackModel, thinkingLevel }: GeminiOptions): AssistModel {
   const ai = new GoogleGenAI({ apiKey });
 
-  const callModel = async (name: string, { systemInstruction, prompt, jsonSchema }: GenerateRequest, signal: AbortSignal) => {
+  const callModel = async (name: string, { systemInstruction, prompt, jsonSchema, image }: GenerateRequest, signal: AbortSignal) => {
     const response = await ai.models.generateContent({
       model: name,
-      contents: prompt,
+      contents: image
+        ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: image.mimeType, data: image.data } }] }]
+        : prompt,
       config: {
         systemInstruction,
         responseMimeType: 'application/json',

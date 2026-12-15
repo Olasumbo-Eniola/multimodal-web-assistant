@@ -1,8 +1,10 @@
+import { OpenPdfButtons } from '@/features/pdf/reader/OpenPdfButtons';
 import type { PageConnection } from '../usePageConnection';
 
 interface PageConnectionStatusProps {
   connection: PageConnection;
   hasAllSitesAccess: boolean;
+  pdfTabId: number | null;
   onReconnect: () => void;
   onRequestAllSitesAccess: () => void;
 }
@@ -23,6 +25,7 @@ function describeConnection(connection: PageConnection): string {
 export function PageConnectionStatus({
   connection,
   hasAllSitesAccess,
+  pdfTabId,
   onReconnect,
   onRequestAllSitesAccess,
 }: PageConnectionStatusProps) {
@@ -58,6 +61,7 @@ export function PageConnectionStatus({
           )}
         </div>
       )}
+      <OpenPdfButtons tabId={pdfTabId} />
       {/* Only problems are announced; switching tabs is already announced by
           the browser and screen reader. */}
       <p className="sr-only" role="status">

@@ -10,16 +10,72 @@ export const LIMITS = {
   input: 500,
   title: 300,
   sectionText: 4000,
-  sections: 12,
-  totalSectionChars: 24000,
+  sections: 400,
+  totalSectionChars: 40000,
   heading: 200,
-  outline: 200,
+  outline: 600,
   outlineName: 200,
+  /** Base64 characters of the screen picture (about 1.5 MB of JPEG). */
+  screenData: 2_000_000,
+  imageLabels: 600,
+  imageLabelText: 300,
+  totalImageLabelText: 16_000,
   turns: 6,
   turnText: 1000,
 } as const;
 
 const id = z.string().regex(/^[es]\d{1,9}$/, 'invalid id');
+
+/** Position in the attached image: left, top, right, bottom, each 0–1000. */
+const box = z.tuple([
+  z.number().int().min(0).max(1000),
+  z.number().int().min(0).max(1000),
+  z.number().int().min(0).max(1000),
+  z.number().int().min(0).max(1000),
+]);
+
+const image = z
+  .object({
+    mimeType: z.enum(['image/jpeg', 'image/png']),
+    data: z.string().min(1).max(LIMITS.screenData).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'not base64'),
+  })
+  .strict();
+
+const imageLabel = z.object({
+  text: z.string().min(1).max(LIMITS.imageLabelText).refine((text) => text.trim().length > 0),
+  box: box.refine(([left, top, right, bottom]) => left < right && top < bottom),
+}).strict();
+
+export const imageDescriptionRequestSchema = z.object({
+  task: z.literal('describe-image'),
+  image,
+  context: z.object({
+    title: z.string().max(LIMITS.title).optional(),
+    location: z.string().max(100).optional(),
+    heading: z.string().max(LIMITS.heading).optional(),
+    caption: z.string().max(1000).optional(),
+    nearby: z.string().max(1200).optional(),
+  }).strict(),
+  labels: z.array(imageLabel).max(LIMITS.imageLabels).refine(
+    (labels) => labels.reduce((length, label) => length + label.text.length, 0) <= LIMITS.totalImageLabelText,
+    'image label text too large',
+  ).optional(),
+}).strict();
+
+export type ImageDescriptionRequest = z.infer<typeof imageDescriptionRequestSchema>;
+
+export const imageDescriptionAnswerSchema = z.object({ text: z.string().trim().min(1).max(500) }).strict();
+
+export const IMAGE_DESCRIPTION_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    text: {
+      type: 'string',
+      description: 'Plain text describing visible details. For clearly marked panels, use one entry per panel in visual order, starting with “Image 1: Panel a” or the corresponding number and printed label.',
+    },
+  },
+  required: ['text'],
+} as const;
 
 export const TASKS = ['converse', 'summarise', 'topic', 'answer', 'classify-intent'] as const;
 export type Task = (typeof TASKS)[number];
@@ -67,6 +123,7 @@ export const assistRequestSchema = z
           id,
           kind: z.enum(ELEMENT_KINDS),
           name: z.string().max(LIMITS.outlineName),
+          box: box.optional(),
         }),
       )
       .max(LIMITS.outline)
@@ -80,8 +137,14 @@ export const assistRequestSchema = z
       )
       .max(LIMITS.turns)
       .default([]),
+    /** A picture of what is currently visible in the tab (converse only). */
+    screen: image.optional(),
   })
   .strict()
+  .refine((request) => !request.screen || request.task === 'converse', {
+    message: 'only converse accepts a screen picture',
+    path: ['screen'],
+  })
   .refine(
     (request) =>
       request.sections.reduce((total, section) => total + section.text.length, 0) <=
@@ -128,6 +191,7 @@ export const converseAnswerSchema = z.object({
     )
     .max(6)
     .default([]),
+  needsScreen: z.boolean().default(false),
 });
 
 export type ConverseAnswer = z.infer<typeof converseAnswerSchema>;
@@ -196,6 +260,11 @@ export const CONVERSE_ANSWER_JSON_SCHEMA = {
         required: ['action', 'targetId', 'phrase'],
       },
     },
+    needsScreen: {
+      type: 'boolean',
+      description:
+        'True only when no SCREEN picture was attached and a better answer needs one (how things look, pictures, items with no name).',
+    },
   },
-  required: ['text', 'citations', 'notFound', 'offers'],
+  required: ['text', 'citations', 'notFound', 'offers', 'needsScreen'],
 } as const;

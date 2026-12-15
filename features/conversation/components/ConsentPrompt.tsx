@@ -15,8 +15,10 @@ export function ConsentPrompt({ origin, disabled, onAnswer }: ConsentPromptProps
     <section className="confirmation-card" aria-labelledby="consent-heading">
       <h2 id="consent-heading">Use Google Gemini on {siteHostname(origin)}?</h2>
       <p className="prototype-note">
-        Sends your question and this page’s text. Form entries, passwords and
-        personal details such as emails and phone numbers are never sent.
+        Sends your question and this page’s text, and sometimes a picture of
+        what’s on screen. Form entries are never sent, and emails and phone
+        numbers are removed from the text. No picture is taken while a password
+        or card number is filled in. You can turn pictures off in settings.
       </p>
       <div className="button-group">
         <button className="button button--primary" type="button" disabled={disabled} onClick={() => onAnswer('Allow once')}>

@@ -4,7 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 
 import type { AssistModel } from './model.js';
-import { buildSystemInstruction, buildUserPrompt } from './prompts.js';
+import { buildImageDescriptionPrompt, buildSystemInstruction, buildUserPrompt } from './prompts.js';
 import {
   assistRequestSchema,
   CONVERSE_ANSWER_JSON_SCHEMA,
@@ -12,9 +12,13 @@ import {
   MAX_OFFERS,
   INTENT_ANSWER_JSON_SCHEMA,
   intentAnswerSchema,
+  IMAGE_DESCRIPTION_JSON_SCHEMA,
+  imageDescriptionAnswerSchema,
+  imageDescriptionRequestSchema,
   TEXT_ANSWER_JSON_SCHEMA,
   textAnswerSchema,
   type AssistRequest,
+  type ImageDescriptionRequest,
 } from './schema.js';
 
 export interface AppConfig {
@@ -52,13 +56,21 @@ function isAllowedOrigin(origin: string | undefined, config: AppConfig): boolean
 }
 
 /** Runs the model with a timeout and validates its output against the task schema. */
-async function runTask(model: AssistModel, request: AssistRequest, timeoutMs: number) {
+async function runTask(model: AssistModel, request: AssistRequest | ImageDescriptionRequest, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const isIntent = request.task === 'classify-intent';
-  const isConverse = request.task === 'converse';
-
   try {
+    if (request.task === 'describe-image') {
+      const raw = await model.generate({
+        ...buildImageDescriptionPrompt(request),
+        jsonSchema: IMAGE_DESCRIPTION_JSON_SCHEMA,
+        image: request.image,
+        signal: controller.signal,
+      });
+      return imageDescriptionAnswerSchema.parse(JSON.parse(raw));
+    }
+    const isIntent = request.task === 'classify-intent';
+    const isConverse = request.task === 'converse';
     const raw = await model.generate({
       systemInstruction: buildSystemInstruction(request),
       prompt: buildUserPrompt(request),
@@ -67,6 +79,7 @@ async function runTask(model: AssistModel, request: AssistRequest, timeoutMs: nu
         : isConverse
           ? CONVERSE_ANSWER_JSON_SCHEMA
           : TEXT_ANSWER_JSON_SCHEMA,
+      ...(request.screen ? { image: request.screen } : {}),
       signal: controller.signal,
     });
 
@@ -83,6 +96,8 @@ async function runTask(model: AssistModel, request: AssistRequest, timeoutMs: nu
         ...answer,
         citations: answer.citations.filter((id) => knownIds.has(id)),
         offers: answer.offers.filter((offer) => outlineIds.has(offer.targetId)).slice(0, MAX_OFFERS),
+        // It already had the picture; asking again would loop.
+        needsScreen: request.screen ? false : answer.needsScreen,
       };
     }
 
@@ -152,10 +167,13 @@ export function createApp(model: AssistModel, config: AppConfig) {
     }),
   );
 
-  api.use(express.json({ limit: '64kb' }));
+  // Room for one screen picture; text-only requests stay far smaller.
+  api.use(express.json({ limit: '3mb' }));
 
   api.post('/assist', async (req, res) => {
-    const parsed = assistRequestSchema.safeParse(req.body);
+    const parsed = req.body?.task === 'describe-image'
+      ? imageDescriptionRequestSchema.safeParse(req.body)
+      : assistRequestSchema.safeParse(req.body);
 
     if (!parsed.success) {
       // Report which fields failed, never their contents.

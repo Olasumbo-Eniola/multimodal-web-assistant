@@ -86,6 +86,12 @@ export interface SnapshotElement {
   samePage?: boolean;
   field?: FieldDetails;
   image?: ImageDetails;
+  /**
+   * Where it is in the visible part of the page when the snapshot was taken:
+   * left, top, right, bottom, each 0–1000 across the viewport. Only for items
+   * at least partly on screen; lets a screen picture be matched to items.
+   */
+  box?: [number, number, number, number];
 }
 
 /** Readable text grouped under the heading that introduces it. */

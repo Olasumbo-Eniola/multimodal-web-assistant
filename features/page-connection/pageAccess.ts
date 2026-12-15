@@ -27,7 +27,7 @@ const STORE_PREFIXES = [
 ];
 
 export const UNSUPPORTED_PAGE_MESSAGE =
-  'This is a browser or extension store page. Browsers do not let extensions read these pages, so the assistant cannot help here. Switch to a normal webpage to continue.';
+  'Open a webpage to continue.';
 
 export const NO_PAGE_ACCESS_MESSAGE =
   'The assistant does not have access to this page yet. Press the Web Access Assistant toolbar button or its keyboard shortcut while on this page, or choose "Allow on all sites".';
