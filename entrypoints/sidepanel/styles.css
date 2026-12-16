@@ -146,6 +146,27 @@ h2 {
   background: var(--danger-border);
 }
 
+.connection-status--connected .status-dot {
+  background: var(--success);
+}
+
+.connection-status--checking .status-dot {
+  background: var(--text-muted);
+}
+
+.connection-status--unavailable {
+  align-items: flex-start;
+  color: var(--text);
+}
+
+.connection-status--unavailable .status-dot {
+  margin-top: 0.35rem;
+}
+
+.page-connection-actions {
+  margin-top: 0.5rem;
+}
+
 .status-text {
   margin-top: 0.35rem;
 }
@@ -703,4 +724,8 @@ h2 {
     border-color: CanvasText;
     background: ButtonFace;
   }
+}
+
+.message-content {
+  white-space: pre-line;
 }

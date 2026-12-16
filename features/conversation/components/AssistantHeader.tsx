@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import type { ConversationStatus } from '../types';
 import { IconButton } from './IconButton';
@@ -13,6 +13,7 @@ const STATUS_LABELS: Record<ConversationStatus, string> = {
 };
 
 interface AssistantHeaderProps {
+  connectionStatus: ReactNode;
   isSettingsOpen: boolean;
   onSettingsToggle: () => void;
   settingsButtonRef: Ref<HTMLButtonElement>;
@@ -20,6 +21,7 @@ interface AssistantHeaderProps {
 }
 
 export function AssistantHeader({
+  connectionStatus,
   isSettingsOpen,
   onSettingsToggle,
   settingsButtonRef,
@@ -47,10 +49,7 @@ export function AssistantHeader({
           <SettingsIcon />
         </IconButton>
       </div>
-      <p className="connection-status">
-        <span className="status-dot" aria-hidden="true" />
-        Page connection unavailable
-      </p>
+      {connectionStatus}
       <p className="status-text">
         Status: <span>{STATUS_LABELS[status]}</span>
       </p>

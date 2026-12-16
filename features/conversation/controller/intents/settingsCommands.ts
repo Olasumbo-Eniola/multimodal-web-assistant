@@ -1,25 +1,19 @@
 import type {
-  AssistantTurn,
-  ProposedActionKind,
-} from './types';
-import type {
   AssistantSettingsPatch,
   SettingsAdjustment,
-} from '../settings/types';
+} from '@/features/settings/types';
 
-const ACTION_PATTERN = /\b(click|press|select|open|go to|navigate|fill|enter|focus)\b/i;
-
-interface MockSettingsCommand {
+export interface SettingsCommand {
   message: string;
   settingsAdjustment?: SettingsAdjustment;
   settingsPatch?: AssistantSettingsPatch;
 }
 
 /**
- * Temporary keyword matcher standing in for Gemini. It only describes the
+ * Local keyword matcher for settings commands. It only describes the
  * requested change; the settings module computes and clamps the new value.
  */
-function interpretSettingsCommand(input: string): MockSettingsCommand | null {
+export function interpretSettingsCommand(input: string): SettingsCommand | null {
   const text = input.toLowerCase();
 
   if (/\b(stop|don't|do not|turn off)\b.*\b(read|speak)\b/.test(text)) {
@@ -116,60 +110,16 @@ function interpretSettingsCommand(input: string): MockSettingsCommand | null {
   return null;
 }
 
-function inferActionKind(input: string): ProposedActionKind {
-  const normalizedInput = input.toLowerCase();
-
-  if (/\b(fill|enter)\b/.test(normalizedInput)) return 'fill';
-  if (/\b(go to|navigate|open)\b/.test(normalizedInput)) return 'navigate';
-  if (/\bfocus\b/.test(normalizedInput)) return 'focus';
-
-  return 'click';
-}
-
-function formatActionKind(kind: ProposedActionKind): string {
-  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
-}
-
-export async function requestMockAssistantTurn(
+export function interpretUiCommand(
   input: string,
-): Promise<AssistantTurn> {
-  await new Promise((resolve) => window.setTimeout(resolve, 650));
-
+): { message: string; uiCommand: 'open-settings' | 'close-settings' } | null {
   if (/\b(open|show)\b.*\bsettings\b/i.test(input)) {
-    return {
-      message: 'Opening assistant settings.',
-      uiCommand: 'open-settings',
-    };
+    return { message: 'Opening assistant settings.', uiCommand: 'open-settings' };
   }
 
   if (/\b(close|hide|leave)\b.*\bsettings\b/i.test(input)) {
-    return {
-      message: 'Closing assistant settings.',
-      uiCommand: 'close-settings',
-    };
+    return { message: 'Closing assistant settings.', uiCommand: 'close-settings' };
   }
 
-  const settingsCommand = interpretSettingsCommand(input);
-
-  if (settingsCommand) return settingsCommand;
-
-  if (ACTION_PATTERN.test(input)) {
-    const kind = inferActionKind(input);
-
-    return {
-      message:
-        'I interpreted that as a request to interact with the webpage. Please review the proposed action before anything happens.',
-      proposedAction: {
-        id: crypto.randomUUID(),
-        kind,
-        summary: `${formatActionKind(kind)} a webpage control`,
-        targetDescription: 'The control described in your request',
-      },
-    };
-  }
-
-  return {
-    message:
-      'This is a mock response from the accessible interface. Page understanding and Gemini will be connected in a later milestone.',
-  };
+  return null;
 }

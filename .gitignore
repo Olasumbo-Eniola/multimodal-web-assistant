@@ -25,5 +25,10 @@ web-ext.config.ts
 *.sln
 *.sw?
 
-# Local working plan (not committed)
-docs/IMPLEMENTATION_PLAN.md
+# Claude-written Markdown docs stay local (not committed)
+docs/**/*.md
+
+# Secrets / local env files
+.env
+.env.*
+!.env.example
