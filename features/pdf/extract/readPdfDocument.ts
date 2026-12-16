@@ -1,16 +1,21 @@
-import { getDocument, GlobalWorkerOptions, InvalidPDFException, PasswordException } from 'pdfjs-dist';
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  InvalidPDFException,
+  PasswordException,
+} from "pdfjs-dist";
 
-import type { OpenedPdf } from '../source/readPdfSource';
-import type { PdfPage, PdfResult, ReadablePdf } from '../types';
-import { readPdfPage } from './readPdfPage';
-import { renderPdfFigure } from './renderFigure';
+import { renderPdfFigure } from "../figures/renderFigure";
+import type { OpenedPdf } from "../source/readPdfSource";
+import type { PdfPage, PdfResult, ReadablePdf } from "../types";
+import { readPdfPage } from "./readPdfPage";
 
 export async function readPdfDocument(
   file: OpenedPdf,
   signal: AbortSignal,
 ): Promise<PdfResult<ReadablePdf>> {
   signal.throwIfAborted();
-  const assets = new URL('pdfjs/', location.href).href;
+  const assets = new URL("pdfjs/", location.href).href;
   GlobalWorkerOptions.workerSrc = `${assets}pdf.worker.min.mjs`;
   const task = getDocument({
     data: file.bytes,
@@ -27,7 +32,7 @@ export async function readPdfDocument(
     cleanup ??= task.destroy().catch(() => undefined);
     return cleanup;
   };
-  signal.addEventListener('abort', destroy, { once: true });
+  signal.addEventListener("abort", destroy, { once: true });
   let keepOpen = false;
 
   try {
@@ -36,7 +41,9 @@ export async function readPdfDocument(
       pdf.getMetadata().catch(() => null),
       pdf.getPageLabels().catch(() => null),
     ]);
-    const info = metadata?.info as { Title?: unknown; Language?: unknown } | undefined;
+    const info = metadata?.info as
+      | { Title?: unknown; Language?: unknown }
+      | undefined;
     const pages: PdfPage[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       signal.throwIfAborted();
@@ -49,9 +56,10 @@ export async function readPdfDocument(
         pages.push({
           number,
           label: printedLabel,
-          source: 'none',
+          source: "none",
           blocks: [],
-          issue: 'This page could not be read. Try opening a fresh copy of the PDF.',
+          issue:
+            "This page could not be read. Try opening a fresh copy of the PDF.",
         });
       }
     }
@@ -60,26 +68,49 @@ export async function readPdfDocument(
     return {
       ok: true,
       data: {
-        title: typeof info?.Title === 'string' ? info.Title.trim() || file.name : file.name,
-        lang: typeof info?.Language === 'string' ? info.Language.trim() || null : null,
+        title:
+          typeof info?.Title === "string"
+            ? info.Title.trim() || file.name
+            : file.name,
+        lang:
+          typeof info?.Language === "string"
+            ? info.Language.trim() || null
+            : null,
         pageCount: pdf.numPages,
         pages,
         renderImage: (pageNumber, bounds, renderSignal) =>
-          renderPdfFigure(pdf, pageNumber, bounds, AbortSignal.any([signal, renderSignal])),
+          renderPdfFigure(
+            pdf,
+            pageNumber,
+            bounds,
+            AbortSignal.any([signal, renderSignal]),
+          ),
       },
     };
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof PasswordException) {
-      return { ok: false, message: 'This PDF is password-protected. Open it with its password in your usual PDF viewer. If you have an unlocked copy, choose it with “Open a file”.' };
+      return {
+        ok: false,
+        message:
+          "This PDF is password-protected. Open it with its password in your usual PDF viewer. If you have an unlocked copy, choose it with “Open a file”.",
+      };
     }
     if (error instanceof InvalidPDFException) {
-      return { ok: false, message: 'This PDF is damaged or incomplete. Download or copy it again, then choose the new copy with “Open a file”.' };
+      return {
+        ok: false,
+        message:
+          "This PDF is damaged or incomplete. Download or copy it again, then choose the new copy with “Open a file”.",
+      };
     }
-    return { ok: false, message: 'The reader could not read this PDF. Open it in your usual PDF viewer to check the file, then try again.' };
+    return {
+      ok: false,
+      message:
+        "The reader could not read this PDF. Open it in your usual PDF viewer to check the file, then try again.",
+    };
   } finally {
     if (!keepOpen) {
-      signal.removeEventListener('abort', destroy);
+      signal.removeEventListener("abort", destroy);
       await destroy();
     }
   }

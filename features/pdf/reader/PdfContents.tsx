@@ -1,25 +1,18 @@
 import type { FormEvent } from 'react';
 
-import type { PdfBlock, PdfImage, PdfPage, PdfText, ReadablePdf } from '../types';
+import type { PdfBlock, PdfImage, PdfPage, ReadablePdf } from '../types';
 import { figureContext } from './figureContext';
 import { PdfFigure } from './PdfFigure';
-
-function InlineText({ content }: { content: PdfText[] }) {
-  return content.map(({ text, link }, index) => {
-    if (link?.type === 'page') return <a key={index} href={`#page-${link.pageNumber}`}>{text}</a>;
-    if (link?.type === 'web') return <a key={index} href={link.url} target="_blank" rel="noopener noreferrer">{text}</a>;
-    return text;
-  });
-}
+import { PdfInlineContent } from './PdfInlineContent';
 
 function Block({ block, tablePrefix }: { block: Exclude<PdfBlock, PdfImage>; tablePrefix?: string }) {
   switch (block.type) {
     case 'heading': {
       const Heading = `h${block.level}` as const;
-      return <Heading dir="auto"><InlineText content={block.content} /></Heading>;
+      return <Heading dir="auto"><PdfInlineContent content={block.content} /></Heading>;
     }
     case 'paragraph':
-      return <p dir="auto"><InlineText content={block.content} /></p>;
+      return <p dir="auto"><PdfInlineContent content={block.content} /></p>;
     case 'list': {
       const List = block.items.some(({ label }) => label !== null) ? 'ol' : 'ul';
       return (
@@ -27,7 +20,7 @@ function Block({ block, tablePrefix }: { block: Exclude<PdfBlock, PdfImage>; tab
           {block.items.map((item, index) => (
             <li key={index} className={item.label === null ? undefined : 'printed-list-marker'} dir="auto">
               {item.label !== null && <>{item.label}{' '}</>}
-              <InlineText content={item.content} />
+              <PdfInlineContent content={item.content} />
               {item.children.map((list, childIndex) => <Block key={childIndex} block={list} />)}
             </li>
           ))}
@@ -38,7 +31,7 @@ function Block({ block, tablePrefix }: { block: Exclude<PdfBlock, PdfImage>; tab
       return (
         <div className="pdf-table">
           <table>
-            {block.caption && <caption><InlineText content={block.caption} /></caption>}
+            {block.caption && <caption><PdfInlineContent content={block.caption} /></caption>}
             <tbody>
               {block.rows.map((row, index) => (
                 <tr key={index}>
@@ -55,7 +48,7 @@ function Block({ block, tablePrefix }: { block: Exclude<PdfBlock, PdfImage>; tab
                         rowSpan={cell.rowSpan}
                         dir="auto"
                       >
-                        <InlineText content={cell.content} />
+                        <PdfInlineContent content={cell.content} />
                       </Cell>
                     );
                   })}
@@ -84,7 +77,7 @@ function Page({ page, nextPage, pdf }: { page: PdfPage; nextPage?: PdfPage; pdf:
           image={block}
           pageNumber={page.number}
           renderImage={pdf.renderImage}
-          caption={block.caption && <InlineText content={block.caption} />}
+          caption={block.caption && <PdfInlineContent content={block.caption} />}
           descriptionLabel={`Describe image ${++imageNumber} on page ${page.number}`}
           context={figureContext(pdf.title, page, nextPage, block, index)}
         />

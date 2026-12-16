@@ -11,7 +11,7 @@ function list(value: string | undefined): string[] {
 const apiKey = process.env.GEMINI_API_KEY;
 
 if (!apiKey) {
-  console.error('GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
+  console.error('Missing API key');
   process.exit(1);
 }
 

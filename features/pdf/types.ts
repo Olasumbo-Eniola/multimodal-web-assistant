@@ -26,12 +26,12 @@ export interface PdfHeading {
   type: 'heading';
   /** Level 1 is reserved for the document's title. */
   level: 2 | 3 | 4 | 5 | 6;
-  content: PdfText[];
+  content: PdfInline[];
 }
 
 export interface PdfParagraph {
   type: 'paragraph';
-  content: PdfText[];
+  content: PdfInline[];
 }
 
 export interface PdfList {
@@ -42,19 +42,19 @@ export interface PdfList {
 export interface PdfListItem {
   /** The printed marker, such as "3." or "(b)"; null for bullets. */
   label: string | null;
-  content: PdfText[];
+  content: PdfInline[];
   children: PdfList[];
 }
 
 export interface PdfTable {
   type: 'table';
-  caption: PdfText[] | null;
+  caption: PdfInline[] | null;
   rows: PdfTableCell[][];
 }
 
 export interface PdfTableCell {
   header: 'column' | 'row' | 'both' | null;
-  content: PdfText[];
+  content: PdfInline[];
   colSpan: number;
   rowSpan: number;
   id?: string;
@@ -65,7 +65,7 @@ export interface PdfImage {
   type: 'image';
   bounds: PdfBounds;
   alt: string | null;
-  caption: PdfText[] | null;
+  caption: PdfInline[] | null;
   /** Extracted text kept with the figure for on-request descriptions. */
   labels?: readonly PositionedImageLabel[];
 }
@@ -76,6 +76,16 @@ export type PdfBounds = [left: number, top: number, right: number, bottom: numbe
 export interface PdfText {
   text: string;
   link: PdfLink | null;
+}
+
+export type PdfInline = PdfText | PdfTextField;
+
+export interface PdfTextField {
+  widgetId: string;
+  label: string | null;
+  value: string;
+  multiline: boolean;
+  readOnly: boolean;
 }
 
 export type PdfLink =

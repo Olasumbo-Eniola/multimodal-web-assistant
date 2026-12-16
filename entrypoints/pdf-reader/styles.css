@@ -11,7 +11,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   padding: 0.375rem 0.75rem;
 }
@@ -60,6 +61,17 @@ input {
   padding: 0.25em 0.5em;
   text-align: start;
   vertical-align: top;
+}
+
+.pdf-text-field {
+  box-sizing: border-box;
+  display: block;
+  inline-size: 100%;
+  margin-block-start: 0.25rem;
+}
+
+textarea.pdf-text-field {
+  resize: vertical;
 }
 
 .pdf-figure {

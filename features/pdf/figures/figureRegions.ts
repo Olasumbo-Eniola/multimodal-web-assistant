@@ -1,8 +1,8 @@
 import { AnnotationMode, OPS, Util, type PDFPageProxy } from 'pdfjs-dist';
 
 import type { PositionedImageLabel } from '@/features/image-description/figurePanels';
+import type { PdfTextRun } from '../extract/text/textRuns';
 import type { PdfBounds, PdfImage } from '../types';
-import type { PdfTextRun } from './textRuns';
 
 const UNIT_BOX: PdfBounds = [0, 0, 1, 1];
 const PAINT_IMAGE = new Set<number>([OPS.paintImageXObject, OPS.paintInlineImageXObject]);

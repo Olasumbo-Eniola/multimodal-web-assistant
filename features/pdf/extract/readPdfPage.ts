@@ -1,19 +1,31 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from "pdfjs-dist";
 
-import type { PdfBlock, PdfImage, PdfPage } from '../types';
-import { area, fallsInsideFigure, readFigureLabels, readFigureRegions } from './figureRegions';
-import { readLayoutBlocks } from './layoutBlocks';
-import { readLinkAreas } from './links';
-import { readTaggedBlocks } from './taggedBlocks';
-import { readTextRuns, type PdfTextRun } from './textRuns';
+import {
+  area,
+  fallsInsideFigure,
+  readFigureLabels,
+  readFigureRegions,
+} from "../figures/figureRegions";
+import { readTaggedTextFields } from "../forms/readTaggedTextFields";
+import type { PdfBlock, PdfImage, PdfPage } from "../types";
+import { readLayoutBlocks } from "./structure/layoutBlocks";
+import { readTaggedBlocks } from "./structure/taggedBlocks";
+import { readLinkAreas } from "./text/links";
+import { readTextRuns, type PdfTextRun } from "./text/textRuns";
 
 function withFigureLabels(blocks: PdfBlock[], runs: PdfTextRun[]): PdfBlock[] {
-  return blocks.map((block) => block.type === 'image'
-    ? { ...block, labels: readFigureLabels(block.bounds, runs) }
-    : block);
+  return blocks.map((block) =>
+    block.type === "image"
+      ? { ...block, labels: readFigureLabels(block.bounds, runs) }
+      : block,
+  );
 }
 
-export async function readPdfPage(pdf: PDFDocumentProxy, number: number, label: string | null): Promise<PdfPage> {
+export async function readPdfPage(
+  pdf: PDFDocumentProxy,
+  number: number,
+  label: string | null,
+): Promise<PdfPage> {
   const page = await pdf.getPage(number);
   try {
     const [text, annotations, tree, images] = await Promise.all([
@@ -28,20 +40,39 @@ export async function readPdfPage(pdf: PDFDocumentProxy, number: number, label: 
     const figureAreaLimit = viewport.width * viewport.height * 0.8;
     const bodyText = (textRuns: PdfTextRun[], figures: PdfImage[]) => {
       // A page-sized scan can have its own searchable text layer.
-      const labelRegions = figures.filter(({ bounds }) => area(bounds) < figureAreaLimit);
-      return textRuns.filter((run) => !labelRegions.some(({ bounds }) => fallsInsideFigure(run, bounds)));
+      const labelRegions = figures.filter(
+        ({ bounds }) => area(bounds) < figureAreaLimit,
+      );
+      return textRuns.filter(
+        (run) =>
+          !labelRegions.some(({ bounds }) => fallsInsideFigure(run, bounds)),
+      );
     };
     if (tree) {
-      const tagged = readTaggedBlocks(tree, runs, links, images, viewport);
+      const fields = readTaggedTextFields(tree, annotations);
+      const tagged = readTaggedBlocks(
+        tree,
+        runs,
+        links,
+        images,
+        viewport,
+        fields,
+      );
       if (tagged.blocks.length) {
-        const figures = [...images, ...tagged.blocks.filter((block) => block.type === 'image')];
+        const figures = [
+          ...images,
+          ...tagged.blocks.filter((block) => block.type === "image"),
+        ];
         const remaining = bodyText(tagged.remaining, figures);
         return {
           number,
           label,
-          source: 'tags',
+          source: "tags",
           blocks: withFigureLabels(
-            [...tagged.blocks, ...readLayoutBlocks(remaining, tagged.remainingImages)],
+            [
+              ...tagged.blocks,
+              ...readLayoutBlocks(remaining, tagged.remainingImages),
+            ],
             tagged.remaining,
           ),
         };
@@ -49,7 +80,14 @@ export async function readPdfPage(pdf: PDFDocumentProxy, number: number, label: 
     }
     const body = bodyText(runs, images);
     const blocks = withFigureLabels(readLayoutBlocks(body, images), runs);
-    return { number, label, source: runs.some((run) => run.content.some(({ text }) => text.trim())) ? 'layout' : 'none', blocks };
+    return {
+      number,
+      label,
+      source: runs.some((run) => run.content.some(({ text }) => text.trim()))
+        ? "layout"
+        : "none",
+      blocks,
+    };
   } finally {
     page.cleanup();
   }

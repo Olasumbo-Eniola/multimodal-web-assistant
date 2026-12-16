@@ -1,9 +1,13 @@
 import type { ImageContext } from '@/features/ai/imageDescription';
-import type { PdfBlock, PdfImage, PdfPage } from '../types';
+import type { PdfBlock, PdfImage, PdfInline, PdfPage } from '../types';
+
+function inlineText(content: readonly PdfInline[]): string {
+  return content.flatMap((item) => 'text' in item ? [item.text] : []).join('').trim();
+}
 
 function text(block: PdfBlock | undefined): string {
   if (block?.type !== 'heading' && block?.type !== 'paragraph') return '';
-  return block.content.map((item) => item.text).join('').trim();
+  return inlineText(block.content);
 }
 
 function isCaption(value: string): boolean {
@@ -28,7 +32,7 @@ export function figureContext(
     value && !(index === after.length - 1 && isPageLabel(value, page)),
   );
   const nextCaption = afterText.length ? '' : nextPage?.blocks.slice(0, 2).map(text).find(isCaption) ?? '';
-  const caption = image.caption?.map((item) => item.text).join('') || afterText.find(isCaption) || nextCaption;
+  const caption = inlineText(image.caption ?? []) || afterText.find(isCaption) || nextCaption;
   const nearby = [text(before.findLast((block) => block.type === 'paragraph')), ...afterText.slice(0, 2)]
     .filter((value) => value && value !== caption)
     .join('\n');
